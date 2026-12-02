@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>誰打的？ — Twitch 聊天猜猜樂</title>
+<meta name="description" content="輸入任何 Twitch 頻道，從真實聊天紀錄出題：這句話是誰打的？">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💬</text></svg>">
+<style>
+:root{
+  --bg:#1a1033; --bg2:#24164a; --card:#2e1d5e; --line:#4a3590;
+  --text:#f3eeff; --muted:#b5a8dd; --yellow:#ffd23f; --pink:#ff4f9a;
+  --green:#3ddc97; --red:#ff5d5d; --cyan:#4fd8ff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{
+  font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  background:radial-gradient(1200px 600px at 50% -200px,#3b2280 0%,var(--bg) 60%) fixed,var(--bg);
+  color:var(--text);
+}
+button,input{font:inherit;color:inherit}
+.wrap{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.logo{display:flex;align-items:baseline;gap:10px;cursor:pointer;user-select:none}
+.logo b{font-size:30px;font-weight:900;letter-spacing:1px;
+  background:linear-gradient(90deg,var(--yellow),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo small{color:var(--muted);font-weight:700;letter-spacing:2px;font-size:13px}
+.iconbtn{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:6px 10px;cursor:pointer}
+.hidden{display:none!important}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:18px;padding:20px}
+h2{margin:0 0 6px;font-size:22px}
+p.lead{color:var(--muted);margin:0 0 16px;line-height:1.6}
+.inputrow{display:flex;gap:10px}
+.inputrow input{flex:1;min-width:0;background:var(--bg);border:2px solid var(--line);border-radius:12px;padding:12px 14px;font-size:18px;outline:none}
+.inputrow input:focus{border-color:var(--yellow)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.chip{background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px;cursor:pointer;color:var(--muted)}
+.chip:hover{color:var(--text)}
+.modes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+@media (max-width:620px){.modes{grid-template-columns:1fr}}
+.mode{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:16px;text-align:left;cursor:pointer;transition:transform .12s,border-color .12s}
+.mode:hover:not(:disabled){transform:translateY(-3px);border-color:var(--yellow)}
+.mode:disabled{opacity:.5;cursor:not-allowed}
+.mode .emo{font-size:28px}
+.mode h3{margin:6px 0 4px;font-size:18px}
+.mode p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.mode .done{margin-top:6px;font-size:12px;color:var(--green);font-weight:700}
+.status{margin-top:14px;min-height:22px;color:var(--muted);font-size:14px}
+.status.err{color:var(--red)}
+.howto{margin-top:18px;color:var(--muted);font-size:14px;line-height:1.7}
+.howto summary{cursor:pointer;color:var(--text);font-weight:700}
+
+/* game */
+.hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.pill{background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;font-weight:700}
+.pill.score{color:var(--yellow)}
+.pill.streak{color:var(--pink)}
+.spacer{flex:1}
+.timer{height:10px;background:var(--bg2);border-radius:99px;overflow:hidden;margin-bottom:14px;border:1px solid var(--line)}
+.timer i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--green),var(--yellow));transform-origin:left;transition:background .3s}
+.timer.low i{background:linear-gradient(90deg,var(--red),var(--pink))}
+.msgcard{background:#0f0a22;border:2px solid var(--line);border-radius:18px;padding:18px 20px;position:relative}
+.msgcard .when{color:var(--muted);font-size:13px;margin-bottom:8px;font-family:ui-monospace,monospace}
+.msgcard .txt{font-size:22px;line-height:1.55;word-break:break-word}
+.msgcard .extra{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);font-size:17px;color:#d9d0ff}
+.msgcard .extra .when{margin-bottom:4px}
+img.emote{height:1.6em;vertical-align:middle;margin:-.25em .08em 0}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+@media (max-width:520px){.opts{grid-template-columns:1fr}}
+.opt{position:relative;background:var(--card);border:2px solid var(--line);border-radius:14px;padding:14px 14px 14px 46px;text-align:left;font-size:18px;font-weight:800;cursor:pointer;transition:transform .1s,border-color .1s,background .2s;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt:hover:not(:disabled){transform:translateY(-2px);border-color:var(--yellow)}
+.opt .k{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:24px;height:24px;border-radius:7px;background:var(--bg);color:var(--muted);font-size:13px;display:grid;place-items:center}
+.opt.right{background:#1f5c45;border-color:var(--green)}
+.opt.wrong{background:#5c1f2c;border-color:var(--red)}
+.opt:disabled{cursor:default}
+.actions{display:flex;gap:10px;margin-top:16px;align-items:center;flex-wrap:wrap}
+.btn{background:linear-gradient(90deg,var(--yellow),#ffb02e);color:#2a1700;border:0;border-radius:12px;padding:12px 20px;font-weight:900;font-size:16px;cursor:pointer}
+.btn.ghost{background:var(--bg2);color:var(--text);border:1px solid var(--line)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.verdict{font-weight:900;font-size:18px}
+.verdict.ok{color:var(--green)} .verdict.no{color:var(--red)}
+.pop{animation:pop .35s ease}
+@keyframes pop{0%{transform:scale(.96);opacity:.4}100%{transform:none;opacity:1}}
+.shake{animation:shake .35s}
+@keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+
+/* result */
+.big{font-size:56px;font-weight:900;color:var(--yellow);line-height:1}
+.grid{font-size:26px;letter-spacing:4px;margin:12px 0}
+.reviews{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+.rv{background:var(--card);border-radius:12px;padding:10px 12px;font-size:14px;border-left:4px solid var(--green)}
+.rv.bad{border-left-color:var(--red)}
+.rv .who{color:var(--muted);font-size:12px;margin-top:4px}
+.loading{text-align:center;padding:60px 0;color:var(--muted)}
+.spin{width:42px;height:42px;border:4px solid var(--line);border-top-color:var(--yellow);border-radius:50%;margin:0 auto 14px;animation:sp 0.9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+footer{margin-top:30px;color:var(--muted);font-size:12px;text-align:center;line-height:1.7}
+footer a{color:var(--muted)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--yellow);color:#2a1700;font-weight:800;padding:10px 18px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="logo" id="logo"><b>誰打的？</b><small>聊天室猜猜樂</small></div>
+    <button class="iconbtn" id="soundBtn" title="音效開關">🔊</button>
+  </header>
+
+  <!-- HOME -->
+  <section id="home">
+    <div class="panel">
+      <h2>這句聊天是誰打的？</h2>
+      <p class="lead">輸入一個 Twitch 頻道，題目全部取自該頻道的真實聊天紀錄。看訊息、從四個聊天室常客中選出正確的作者。</p>
+      <div class="inputrow">
+        <input id="channel" placeholder="頻道名稱，例如 forsen" autocomplete="off" spellcheck="false" maxlength="40">
+      </div>
+      <div class="chips" id="recent"></div>
+      <div class="modes">
+        <button class="mode" data-mode="daily"><div class="emo">📅</div><h3>每日挑戰</h3><p>每個頻道每天一組 10 題，所有人題目相同，一天一次。</p><div class="done hidden" id="dailyDone"></div></button>
+        <button class="mode" data-mode="classic"><div class="emo">🎯</div><h3>經典十題</h3><p>隨機抽 10 題，每題 15 秒，越快答對分數越高。</p></button>
+        <button class="mode" data-mode="survival"><div class="emo">❤️</div><h3>生存模式</h3><p>題目無限，3 條命，答錯或超時扣一條。</p></button>
+      </div>
+      <div class="status" id="homeStatus"></div>
+      <details class="howto">
+        <summary>玩法與計分</summary>
+        <ul>
+          <li>每題顯示一則真實聊天訊息和發送時間，從 4 個在同一時段出現的聊天者中選出作者。</li>
+          <li>答對得 100 分，加上剩餘秒數 × 10 的速度加成。</li>
+          <li>連續答對有加成：每連對一題多 10%，最多 +50%。</li>
+          <li>卡關可以按「💡 再看一句」，看同一人說過的另一句話，但這題得分減半。</li>
+          <li>鍵盤：<b>1–4</b> 作答、<b>H</b> 提示、<b>Enter</b> 下一題。</li>
+          <li>題目來自公開的 justlog 聊天存檔；沒有被存檔的頻道無法遊玩。機器人訊息與指令（! 開頭）會被過濾。</li>
+        </ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- LOADING -->
+  <section id="loading" class="hidden"><div class="loading"><div class="spin"></div><div id="loadMsg">翻找聊天紀錄中…</div></div></section>
+
+  <!-- GAME -->
+  <section id="game" class="hidden">
+    <div class="hud">
+      <span class="pill" id="hudChan"></span>
+      <span class="pill" id="hudRound"></span>
+      <span class="pill" id="hudLives"></span>
+      <span class="spacer"></span>
+      <span class="pill streak" id="hudStreak"></span>
+      <span class="pill score" id="hudScore"></span>
+    </div>
+    <div class="timer" id="timer"><i id="timerBar"></i></div>
+    <div class="msgcard" id="msgcard">
+      <div class="when" id="msgWhen"></div>
+      <div class="txt" id="msgText"></div>
+      <div class="extra hidden" id="msgExtra"></div>
+    </div>
+    <div class="opts" id="opts"></div>
+    <div class="actions">
+      <button class="btn ghost" id="hintBtn">💡 再看一句（H）</button>
+      <span class="verdict" id="verdict"></span>
+      <span class="spacer"></span>
+      <button class="btn hidden" id="nextBtn">下一題 ➜</button>
+    </div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="result" class="hidden">
+    <div class="panel">
+      <div style="color:var(--muted);font-weight:700" id="resTitle"></div>
+      <div class="big" id="resScore"></div>
+      <div id="resLine" style="margin-top:6px;color:var(--muted)"></div>
+      <div class="grid" id="resGrid"></div>
+      <div class="actions">
+        <button class="btn" id="shareBtn">📋 複製成績</button>
+        <button class="btn ghost" id="againBtn">再玩一次</button>
+        <button class="btn ghost" id="homeBtn">回首頁</button>
+      </div>
+      <div class="reviews" id="reviews"></div>
+    </div>
+  </section>
+
+  <footer>
+    非官方粉絲作品，與 Twitch 無關。聊天資料來自公開的 <a href="https://github.com/gempir/justlog" target="_blank" rel="noopener">justlog</a> 存檔，表情來自 7TV / BTTV / FFZ。<br>
+    不想被存檔的聊天者，可向各 justlog 存檔站申請退出。
+  </footer>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ================== config ================== */
+const LOG_HOSTS = ["https://logs.ivr.fi","https://logs.zonian.dev","https://logs.spanix.team","https://logs.twitchmetrics.xyz"];
+const ROUNDS = 10, OPTIONS = 4, TIME_LIMIT = 15, SURVIVAL_TIME = 20, LIVES = 3;
+const BOT_NAMES = new Set(["nightbot","streamelements","streamlabs","moobot","fossabot","wizebot","supibot","pajbot","botisimo","soundalerts","sery_bot","kofistreambot","streamstickers","commanderroot","own3d","blerp","lattemotte","tangiabot","pokemoncommunitygame","creatisbot","frostytoolsdotcom","titlechange_bot","potatbotat","thepositivebot","fishmoley","dinu","streamholics","wzbot","logviewer","electricallongboard","anotherttvviewer","drapsnatt","kattah","lurxx"]);
+
+/* ================== utils ================== */
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function hashStr(s){let h=2166136261>>>0;for(const c of s){h^=c.codePointAt(0);h=Math.imul(h,16777619)>>>0}return h}
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function shuffle(arr,rnd){for(let i=arr.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]]}return arr}
+function pick(arr,rnd){return arr[Math.floor(rnd()*arr.length)]}
+function todayKey(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+function fmtTime(ts){const d=new Date(ts);return d.toLocaleString("zh-TW",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false})}
+async function fetchJSON(url,timeout=15000){
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),timeout);
+  try{const r=await fetch(url,{signal:ctl.signal});if(!r.ok){const e=new Error("HTTP "+r.status);e.status=r.status;throw e}return await r.json()}
+  finally{clearTimeout(t)}
+}
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove("show"),1800)}
+function show(id){for(const s of ["home","loading","game","result"])$(s).classList.toggle("hidden",s!==id)}
+
+/* ================== sound ================== */
+const Sound = {
+  on: localStorage.getItem("wt_sound")!=="off", ctx:null,
+  beep(freq,dur=.12,type="sine",vol=.12,when=0){
+    if(!this.on)return;try{
+      this.ctx=this.ctx||new (window.AudioContext||window.webkitAudioContext)();
+      const c=this.ctx,o=c.createOscillator(),g=c.createGain(),t=c.currentTime+when;
+      o.type=type;o.frequency.setValueAtTime(freq,t);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+      o.connect(g).connect(c.destination);o.start(t);o.stop(t+dur);
+    }catch{}
+  },
+  right(streak){const b=523+Math.min(streak,8)*30;this.beep(b,.1,"triangle");this.beep(b*1.26,.1,"triangle",.12,.08);this.beep(b*1.5,.16,"triangle",.12,.16)},
+  wrong(){this.beep(200,.25,"sawtooth",.08);this.beep(140,.3,"sawtooth",.08,.12)},
+  tick(){this.beep(880,.04,"square",.04)},
+};
+$("soundBtn").textContent=Sound.on?"🔊":"🔇";
+$("soundBtn").onclick=()=>{Sound.on=!Sound.on;localStorage.setItem("wt_sound",Sound.on?"on":"off");$("soundBtn").textContent=Sound.on?"🔊":"🔇"};
+
+/* ================== emotes ================== */
+const emoteCache = {};
+async function loadEmotes(roomId){
+  if(emoteCache[roomId])return emoteCache[roomId];
+  const map=new Map();
+  const add=(name,url)=>{if(name&&url&&!map.has(name))map.set(name,url)};
+  const jobs=[
+    fetchJSON(`https://7tv.io/v3/users/twitch/${roomId}`,8000).then(d=>{for(const e of d?.emote_set?.emotes||[]){const h=e.data?.host;if(h)add(e.name,`https:${h.url}/1x.webp`)}}),
+    fetchJSON(`https://7tv.io/v3/emote-sets/global`,8000).then(d=>{for(const e of d?.emotes||[]){const h=e.data?.host;if(h)add(e.name,`https:${h.url}/1x.webp`)}}),
+    fetchJSON(`https://api.betterttv.net/3/cached/users/twitch/${roomId}`,8000).then(d=>{for(const e of [...(d.channelEmotes||[]),...(d.sharedEmotes||[])])add(e.code,`https://cdn.betterttv.net/emote/${e.id}/1x`)}),
+    fetchJSON(`https://api.betterttv.net/3/cached/emotes/global`,8000).then(d=>{for(const e of d||[])add(e.code,`https://cdn.betterttv.net/emote/${e.id}/1x`)}),
+    fetchJSON(`https://api.betterttv.net/3/cached/frankerfacez/users/twitch/${roomId}`,8000).then(d=>{for(const e of d||[])add(e.code,e.images?.["1x"])}),
+  ];
+  await Promise.allSettled(jobs);
+  emoteCache[roomId]=map;return map;
+}
+// Render text into an element safely, replacing Twitch + third-party emotes with <img>.
+function renderMessage(el,msg,emotes){
+  el.textContent="";
+  const chars=Array.from(msg.text);
+  const twitch=[]; // [start,end,id]
+  const tag=msg.tags?.emotes||"";
+  if(tag){for(const part of tag.split("/")){const [id,ranges]=part.split(":");if(!ranges)continue;for(const r of ranges.split(",")){const [a,b]=r.split("-").map(Number);twitch.push([a,b,id])}}}
+  twitch.sort((x,y)=>x[0]-y[0]);
+  const segs=[];let i=0;
+  for(const [a,b,id] of twitch){if(a<i||b>=chars.length)continue;if(a>i)segs.push({t:chars.slice(i,a).join("")});segs.push({img:`https://static-cdn.jtvnw.net/emoticons/v2/${id}/default/dark/2.0`,alt:chars.slice(a,b+1).join("")});i=b+1}
+  if(i<chars.length)segs.push({t:chars.slice(i).join("")});
+  for(const s of segs){
+    if(s.img){appendImg(el,s.img,s.alt);continue}
+    const words=s.t.split(/(\s+)/);
+    for(const w of words){const u=emotes&&emotes.get(w);if(u)appendImg(el,u,w);else el.appendChild(document.createTextNode(w))}
+  }
+}
+function appendImg(el,src,alt){const im=document.createElement("img");im.className="emote";im.src=src;im.alt=alt;im.title=alt;im.loading="lazy";im.onerror=()=>im.replaceWith(document.createTextNode(alt));el.appendChild(im)}
+
+/* ================== log source ================== */
+async function findHost(channel){
+  const results=await Promise.allSettled(LOG_HOSTS.map(h=>fetchJSON(`${h}/list?channel=${encodeURIComponent(channel)}`,9000).then(d=>({host:h,logs:d.availableLogs||[]}))));
+  let best=null,blocked=false;
+  for(const r of results){
+    if(r.status==="fulfilled"&&r.value.logs.length&&(!best||r.value.logs.length>best.logs.length))best=r.value;
+    if(r.status==="rejected"&&r.reason?.status===403)blocked=true;
+  }
+  if(!best){throw new Error(blocked?"這個頻道已選擇退出聊天存檔。":"找不到這個頻道的聊天紀錄（可能沒有被任何 justlog 存檔站收錄）。")}
+  return best;
+}
+function cleanMessages(raw,channel){
+  const out=[];
+  for(const m of raw){
+    if(m.type!==1||!m.username||!m.text)continue;
+    const u=m.username.toLowerCase();
+    if(u===channel||BOT_NAMES.has(u)||/bot$|^bot|_bot/.test(u))continue;
+    let text=m.text.replace(/[\u{E0000}\u{34F}\u{180E}​-‍⁠﻿]/gu,"").trim();
+    if(/[⠀-⣿]/.test(text))continue; // braille ASCII art
+    if(text.startsWith("\u0001ACTION ")) text=text.slice(8).replace(/\u0001$/,"");
+    if(!text||/^[!$%?\-+=&>~#]/.test(text))continue;
+    if(/https?:\/\//i.test(text))continue;
+    out.push({user:u,name:m.displayName||m.username,text,ts:m.timestamp,color:m.tags?.color||"",tags:{emotes:m.tags?.emotes||""},room:m.tags?.["room-id"]||""});
+  }
+  return out;
+}
+// Fetch a window of up to `limit` messages from one day, at an offset chosen by rnd.
+async function fetchWindow(host,channel,day,rnd,limit=1500){
+  const base=`${host}/channel/${encodeURIComponent(channel)}/${day.year}/${+day.month}/${+day.day}?json=1&limit=${limit}`;
+  for(const cap of [40000,8000,2000,0]){
+    const off=cap?Math.floor(rnd()*cap):0;
+    try{
+      const d=await fetchJSON(`${base}&offset=${off}`,20000);
+      const msgs=d.messages||[];
+      if(msgs.length>=Math.min(300,limit)||cap===0)return msgs;
+    }catch(e){if(e.status===403)throw new Error("這個頻道已選擇退出聊天存檔。");if(cap===0)throw e}
+  }
+  return [];
+}
+
+async function roomIdOf(host,channel,day){
+  try{const d=await fetchJSON(`${host}/channel/${encodeURIComponent(channel)}/${day.year}/${+day.month}/${+day.day}?json=1&limit=5`,10000);return d.messages?.find(m=>m.tags?.["room-id"])?.tags["room-id"]||""}catch{return ""}
+}
+/* ================== question building ================== */
+// A "pool" is a set of cleaned messages from one time window, grouped by chatter.
+function buildPool(msgs){
+  const by=new Map();
+  for(const m of msgs){if(!by.has(m.user))by.set(m.user,[]);by.get(m.user).push(m)}
+  // regulars: chatters with >=3 messages in the window
+  const regs=[...by.entries()].filter(([,v])=>v.length>=3).map(([k])=>k);
+  return {by,regs,used:new Set()};
+}
+// Count words that are real text, not emotes (Twitch emotes via tag ranges, 3rd-party via map).
+function realWords(m,emotes){
+  let t=m.text;
+  if(m.tags?.emotes){const cs=Array.from(t);for(const part of m.tags.emotes.split("/")){const r=part.split(":")[1];if(!r)continue;for(const x of r.split(",")){const [a,b]=x.split("-").map(Number);for(let i=a;i<=b&&i<cs.length;i++)cs[i]=" "}}t=cs.join("")}
+  return t.split(/\s+/).filter(w=>w&&!(emotes&&emotes.has(w))&&/[\p{L}\p{N}]/u.test(w));
+}
+function goodQuestionText(m,emotes){
+  const w=realWords(m,emotes);
+  return m.text.length>=10&&m.text.length<=300&&w.length>=2&&w.join("").length>=6;
+}
+function makeQuestion(pool,rnd,emotes){
+  const {by,regs,used}=pool;
+  if(regs.length<OPTIONS)return null;
+  for(let tries=0;tries<60;tries++){
+    const author=pick(regs,rnd);
+    const lines=by.get(author).filter(m=>goodQuestionText(m,emotes)&&!used.has(m));
+    if(!lines.length)continue;
+    const msg=pick(lines,rnd);
+    // distractors: regulars who did NOT also send identical text
+    const others=shuffle(regs.filter(u=>u!==author&&!by.get(u).some(x=>x.text===msg.text)),rnd).slice(0,OPTIONS-1);
+    if(others.length<OPTIONS-1)return null;
+    used.add(msg);
+    let extraCands=by.get(author).filter(m=>m!==msg&&m.text!==msg.text&&realWords(m,emotes).length>=1);
+    if(!extraCands.length)extraCands=by.get(author).filter(m=>m!==msg&&m.text!==msg.text);
+    const extra=extraCands.length?pick(extraCands,rnd):null;
+    const opts=shuffle([author,...others],rnd).map(u=>{const m=by.get(u)[0];return {user:u,name:m.name,color:m.color}});
+    return {msg,author,opts,extra,room:msg.room};
+  }
+  return null;
+}
+
+/* ================== game state ================== */
+let G=null, timerRAF=0;
+
+function recentChannels(){try{return JSON.parse(localStorage.getItem("wt_recent")||"[]")}catch{return[]}}
+function pushRecent(c){const r=[c,...recentChannels().filter(x=>x!==c)].slice(0,8);localStorage.setItem("wt_recent",JSON.stringify(r))}
+function renderRecent(){
+  const box=$("recent");box.textContent="";
+  const list=recentChannels();
+  const seeds=list.length?list:["forsen","xqc","lirik","pokimane"];
+  for(const c of seeds){const b=document.createElement("button");b.className="chip";b.textContent="#"+c;b.onclick=()=>{$("channel").value=c;updateDaily()};box.appendChild(b)}
+}
+function dailyKey(c){return `wt_daily_${c}_${todayKey()}`}
+function updateDaily(){
+  const c=normChannel($("channel").value);
+  const saved=c&&localStorage.getItem(dailyKey(c));
+  const el=$("dailyDone");
+  if(saved){const s=JSON.parse(saved);el.textContent=`今日已完成：${s.correct}/${ROUNDS}・${s.score} 分（點擊查看）`;el.classList.remove("hidden")}
+  else el.classList.add("hidden");
+}
+function normChannel(v){return (v||"").trim().toLowerCase().replace(/^#|^https?:\/\/(www\.)?twitch\.tv\//,"").replace(/[^a-z0-9_]/g,"")}
+
+async function startGame(mode){
+  const channel=normChannel($("channel").value);
+  const st=$("homeStatus");st.classList.remove("err");
+  if(!channel){st.textContent="請先輸入頻道名稱。";st.classList.add("err");$("channel").focus();return}
+  if(mode==="daily"){const saved=localStorage.getItem(dailyKey(channel));if(saved){showResult(JSON.parse(saved),true);return}}
+  pushRecent(channel);
+  history.replaceState(null,"",`#${channel}`);
+  show("loading");$("loadMsg").textContent="尋找聊天存檔中…";
+  try{
+    const src=await findHost(channel);
+    const seed=mode==="daily"?hashStr(channel+"|"+todayKey()):(Math.random()*2**32)>>>0;
+    const rnd=mulberry32(seed);
+    // candidate days: past days only (today is still being written), up to ~2 years back
+    const today=todayKey();
+    let days=src.logs.filter(d=>d.day).map(d=>({...d,key:`${d.year}-${String(d.month).padStart(2,"0")}-${String(d.day).padStart(2,"0")}`}))
+      .filter(d=>d.key<today).sort((a,b)=>a.key<b.key?1:-1).slice(0,730);
+    if(!days.length)days=src.logs.filter(d=>d.day).map(d=>({...d,key:""}));
+    if(!days.length)throw new Error("這個頻道的存檔格式不支援。");
+    G={mode,channel,host:src.host,days,rnd,round:0,score:0,streak:0,best:0,lives:LIVES,correct:0,history:[],pool:null,q:null,answered:false,emotes:new Map(),daily:mode==="daily"};
+    $("loadMsg").textContent="載入表情符號…";
+    G.room=await roomIdOf(src.host,channel,days[0]);
+    if(G.room)G.emotes=await loadEmotes(G.room);
+    await refillPool();
+    if(!G.pool)throw new Error("聊天量不足，湊不出足夠的常客來出題。換個熱鬧一點的頻道試試？");
+    nextRound();
+  }catch(e){
+    console.error(e);show("home");
+    st.textContent=e.name==="AbortError"?"存檔站沒有回應，請稍後再試。":(e.message||"發生錯誤");st.classList.add("err");
+  }
+}
+async function refillPool(){
+  for(let attempt=0;attempt<6;attempt++){
+    const day=pick(G.days,G.rnd);
+    $("loadMsg").textContent=`翻閱 ${day.key||"某天"} 的聊天紀錄…`;
+    const raw=await fetchWindow(G.host,G.channel,day,G.rnd);
+    const msgs=cleanMessages(raw,G.channel);
+    const pool=buildPool(msgs);
+    if(pool.regs.length>=OPTIONS){
+      // probe that we can build at least a few questions
+      const probe=mulberry32(hashStr(day.key+attempt));
+      const test={...pool,used:new Set()};
+      let ok=0;for(let i=0;i<4;i++)if(makeQuestion(test,probe,G.emotes))ok++;
+      if(ok>=2){G.pool=pool;G.room=G.room||msgs.find(m=>m.room)?.room;return}
+    }
+  }
+  G.pool=null;
+}
+
+async function nextRound(){
+  if(G.mode!=="survival"&&G.round>=ROUNDS)return finish();
+  if(G.mode==="survival"&&G.lives<=0)return finish();
+  let q=G.pool&&makeQuestion(G.pool,G.rnd,G.emotes);
+  if(!q){show("loading");await refillPool();q=G.pool&&makeQuestion(G.pool,G.rnd,G.emotes);if(!q){return finish()}}
+  G.round++;G.q=q;G.answered=false;G.hinted=false;
+  show("game");
+  renderHUD();
+  $("msgWhen").textContent=fmtTime(q.msg.ts);
+  renderMessage($("msgText"),q.msg,G.emotes);
+  $("msgExtra").classList.add("hidden");$("msgExtra").textContent="";
+  $("verdict").textContent="";$("verdict").className="verdict";
+  $("nextBtn").classList.add("hidden");
+  $("hintBtn").disabled=!q.extra;
+  const box=$("opts");box.textContent="";
+  q.opts.forEach((o,i)=>{
+    const b=document.createElement("button");b.className="opt pop";
+    const k=document.createElement("span");k.className="k";k.textContent=i+1;b.appendChild(k);
+    const n=document.createElement("span");n.textContent=o.name;if(o.color)n.style.color=o.color;b.appendChild(n);
+    b.onclick=()=>answer(i);box.appendChild(b);
+  });
+  $("msgcard").classList.remove("pop");void $("msgcard").offsetWidth;$("msgcard").classList.add("pop");
+  startTimer(G.mode==="survival"?SURVIVAL_TIME:TIME_LIMIT);
+}
+function renderHUD(){
+  $("hudChan").textContent="#"+G.channel;
+  $("hudRound").textContent=G.mode==="survival"?`第 ${G.round} 題`:`${G.round} / ${ROUNDS}`;
+  $("hudLives").classList.toggle("hidden",G.mode!=="survival");
+  $("hudLives").textContent="❤️".repeat(Math.max(0,G.lives))+"🖤".repeat(LIVES-Math.max(0,G.lives));
+  $("hudStreak").textContent=G.streak>=2?`🔥 ${G.streak} 連對`:"";
+  $("hudStreak").classList.toggle("hidden",G.streak<2);
+  $("hudScore").textContent=`${G.score.toLocaleString()} 分`;
+}
+function startTimer(sec){
+  cancelAnimationFrame(timerRAF);
+  const start=performance.now(),dur=sec*1000;let lastTick=sec;
+  G.deadline=start+dur;
+  const bar=$("timerBar"),wrap=$("timer");
+  const step=now=>{
+    const left=Math.max(0,G.deadline-now);
+    bar.style.transform=`scaleX(${left/dur})`;
+    wrap.classList.toggle("low",left<4000);
+    const s=Math.ceil(left/1000);if(s<lastTick&&s<=3&&s>0){Sound.tick()}lastTick=s;
+    if(left<=0){answer(-1);return}
+    timerRAF=requestAnimationFrame(step);
+  };
+  timerRAF=requestAnimationFrame(step);
+}
+function useHint(){
+  if(!G||G.answered||G.hinted||!G.q?.extra)return;
+  G.hinted=true;$("hintBtn").disabled=true;
+  const ex=$("msgExtra");ex.textContent="";
+  const w=document.createElement("div");w.className="when";w.textContent="同一個人在 "+fmtTime(G.q.extra.ts)+" 也說過：";ex.appendChild(w);
+  const t=document.createElement("div");renderMessage(t,G.q.extra,G.emotes);ex.appendChild(t);
+  ex.classList.remove("hidden");
+}
+function answer(i){
+  if(!G||G.answered)return;
+  G.answered=true;cancelAnimationFrame(timerRAF);
+  const q=G.q,left=Math.max(0,(G.deadline-performance.now())/1000);
+  const ok=i>=0&&q.opts[i].user===q.author;
+  const btns=[...$("opts").children];
+  btns.forEach((b,j)=>{b.disabled=true;if(q.opts[j].user===q.author)b.classList.add("right");else if(j===i)b.classList.add("wrong")});
+  let gain=0;
+  if(ok){
+    G.streak++;G.best=Math.max(G.best,G.streak);G.correct++;
+    gain=Math.round((100+Math.ceil(left)*10)*(1+Math.min(G.streak-1,5)*.1)*(G.hinted?.5:1));
+    G.score+=gain;Sound.right(G.streak);
+    $("verdict").textContent=`答對！ +${gain}`;$("verdict").classList.add("ok");
+  }else{
+    G.streak=0;if(G.mode==="survival")G.lives--;Sound.wrong();
+    $("msgcard").classList.remove("shake");void $("msgcard").offsetWidth;$("msgcard").classList.add("shake");
+    const name=q.opts.find(o=>o.user===q.author).name;
+    $("verdict").textContent=(i<0?"時間到！":"答錯！")+` 是 ${name}`;$("verdict").classList.add("no");
+  }
+  G.history.push({ok,hinted:G.hinted,text:q.msg.text,author:q.opts.find(o=>o.user===q.author).name,ts:q.msg.ts,gain});
+  renderHUD();
+  $("hintBtn").disabled=true;
+  const last=(G.mode!=="survival"&&G.round>=ROUNDS)||(G.mode==="survival"&&G.lives<=0);
+  $("nextBtn").textContent=last?"看結果 ➜":"下一題 ➜";
+  $("nextBtn").classList.remove("hidden");$("nextBtn").focus();
+}
+function finish(){
+  cancelAnimationFrame(timerRAF);
+  const res={mode:G.mode,channel:G.channel,date:todayKey(),score:G.score,correct:G.correct,rounds:G.history.length,best:G.best,history:G.history};
+  if(G.mode==="daily")localStorage.setItem(dailyKey(G.channel),JSON.stringify(res));
+  if(G.mode==="survival"){const k=`wt_surv_${G.channel}`;const pb=+localStorage.getItem(k)||0;res.pb=Math.max(pb,G.correct);localStorage.setItem(k,res.pb)}
+  G=null;showResult(res,false);
+}
+let lastResult=null;
+function showResult(res,fromSave){
+  lastResult=res;show("result");
+  const names={daily:"每日挑戰",classic:"經典十題",survival:"生存模式"};
+  $("resTitle").textContent=`#${res.channel}・${names[res.mode]}${res.mode==="daily"?"・"+res.date:""}${fromSave?"（今日已完成）":""}`;
+  $("resScore").textContent=res.score.toLocaleString()+" 分";
+  $("resLine").textContent=res.mode==="survival"
+    ?`撐過 ${res.correct} 題・最長連對 ${res.best}${res.pb!=null?`・個人最佳 ${res.pb} 題`:""}`
+    :`答對 ${res.correct}/${res.rounds}・最長連對 ${res.best}`;
+  $("resGrid").textContent=gridOf(res);
+  $("againBtn").classList.toggle("hidden",res.mode==="daily");
+  const rv=$("reviews");rv.textContent="";
+  for(const h of res.history){
+    const d=document.createElement("div");d.className="rv"+(h.ok?"":" bad");
+    const t=document.createElement("div");t.textContent=h.text;d.appendChild(t);
+    const w=document.createElement("div");w.className="who";w.textContent=`— ${h.author}・${fmtTime(h.ts)}${h.hinted?"・用了提示":""}${h.ok?`・+${h.gain}`:""}`;d.appendChild(w);
+    rv.appendChild(d);
+  }
+}
+function gridOf(res){return res.history.map(h=>h.ok?(h.hinted?"🟨":"🟩"):"🟥").join("")}
+$("shareBtn").onclick=async()=>{
+  const r=lastResult;if(!r)return;
+  const head=r.mode==="daily"?`誰打的？ #${r.channel} 每日挑戰 ${r.date}`:r.mode==="survival"?`誰打的？ #${r.channel} 生存模式`:`誰打的？ #${r.channel} 經典十題`;
+  const line=r.mode==="survival"?`撐過 ${r.correct} 題・${r.score} 分`:`${r.correct}/${r.rounds}・${r.score} 分`;
+  const text=`${head}\n${line}\n${gridOf(r)}\n${location.origin}${location.pathname}#${r.channel}`;
+  try{await navigator.clipboard.writeText(text);toast("已複製到剪貼簿！")}catch{prompt("複製這段文字：",text)}
+};
+$("againBtn").onclick=()=>{if(lastResult){$("channel").value=lastResult.channel;startGame(lastResult.mode)}};
+$("homeBtn").onclick=goHome;
+$("logo").onclick=goHome;
+function goHome(){cancelAnimationFrame(timerRAF);G=null;show("home");renderRecent();updateDaily()}
+$("nextBtn").onclick=()=>{if(G)nextRound()};
+$("hintBtn").onclick=useHint;
+for(const b of document.querySelectorAll(".mode"))b.onclick=()=>startGame(b.dataset.mode);
+$("channel").addEventListener("input",updateDaily);
+$("channel").addEventListener("keydown",e=>{if(e.key==="Enter")startGame("classic")});
+document.addEventListener("keydown",e=>{
+  if(!G||$("game").classList.contains("hidden"))return;
+  if(e.target.tagName==="INPUT")return;
+  if(!G.answered&&/^[1-4]$/.test(e.key)){const i=+e.key-1;if(i<G.q.opts.length)answer(i)}
+  else if(e.key==="h"||e.key==="H")useHint();
+  else if(e.key==="Enter"&&G.answered){e.preventDefault();nextRound()}
+});
+
+/* boot */
+const fromHash=normChannel(decodeURIComponent(location.hash.slice(1)));
+if(fromHash)$("channel").value=fromHash;
+renderRecent();updateDaily();
+</script>
+</body>
+</html>
